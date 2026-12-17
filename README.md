@@ -6,11 +6,11 @@
 
 | 폴더 | 하는 일 | 노트북 | 만드는 것 (세션 폴더 안) |
 |---|---|---|---|
-| [`Behavior_preprocessing`](Behavior_preprocessing) | ROI, DLC 라벨링 · 학습 · 추론, 행동 지표 | `1` `2a` `2b` `2c` `4` | `Analysis/behavior_analysis` |
+| [`Behavior_preprocessing`](Behavior_preprocessing) | ROI, DLC 라벨링 · 학습 · 추론, 행동 지표 | `1` `2a` `2b` `2c` `4` (`4b` `4c`) | `Analysis/behavior_analysis` |
 | [`FIP_preprocessing`](FIP_preprocessing) | 415 nm 보정, dF/F, z-score, SNR | `3` | `Analysis/fip_analysis` |
 | [`Miniscope_preprocessing`](Miniscope_preprocessing) | 움직임 보정, 세포 추출, QC 판정 | `5` | `Analysis/miniscope_analysis` |
 
-노트북 번호는 **실행 순서**입니다. FIP(`3`)를 행동 전처리(`4`)보다 먼저 돌립니다.
+노트북 번호는 **실행 순서**입니다. FIP(`3`)를 행동 전처리(`4`)보다 먼저 돌립니다. `4b` 는 shelter 를 세션 도중 옮긴 실험, `4c` 는 추적이 없는 세션 (homecage opto) 에만 쓰는 선택 단계입니다.
 
 ---
 
@@ -27,6 +27,8 @@ flowchart TD
         D --> B["4 Behavior preprocessing"]
         J --> B
         B --> BP[("behavior_analysis/")]
+        B -. shelter 를 옮긴 세션만 .-> SR["4b Shelter relocation"] --> BP
+        EO["4c Events only (추적 없는 세션)"] --> BP
     end
     subgraph FIP["FIP_preprocessing"]
         F["3 FIP preprocessing"] --> FP[("fip_analysis/")]
@@ -60,7 +62,9 @@ flowchart TD
 │   ├── 2a_DLC_train.ipynb                 # 데이터셋 · 학습 · 평가 · 모델 QC
 │   ├── 2b_DLC_inference.ipynb             # 새 영상 추론 · 필터 · 추적 QC
 │   ├── 2c_DLC_refine.ipynb                # 아웃라이어 재라벨링 · 병합
-│   └── 4_Behavior_preprocessing.ipynb     # 위치 정리 · 거리 · 속도 · shelter · 이벤트
+│   ├── 4_Behavior_preprocessing.ipynb     # 위치 정리 · 거리 · 속도 · shelter · 이벤트
+│   ├── 4b_Shelter_relocation.ipynb        # (선택) shelter 를 옮긴 세션: 구간별 shelter 기준 다시 계산
+│   └── 4c_Events_only.ipynb               # (선택) 추적이 없는 세션: 자극 시각 표만
 ├── FIP_preprocessing/
 │   ├── 3_FIP_preprocessing.ipynb          # 415 nm 보정 · dF/F · z-score · SNR
 │   └── fip_joint.py                       # 3번의 415 nm 보정 계산 (GUI 와 같은 Joint 방식)
@@ -120,7 +124,7 @@ pip install "deeplabcut[gui]" napari-deeplabcut opencv-python
     ├── fip_analysis/                # 3번 결과
     ├── behavior_analysis/           # 4번 결과
     ├── miniscope_analysis/          # 5번 결과
-    └── individual_analysis/         # Data_plot_pipeline 1번 결과
+    └── plots/                       # Data_plot_pipeline 이 그린 세션 그림
 ```
 
 ### 파일명 규칙 두 가지
@@ -242,6 +246,8 @@ Skeleton: `nose–R_ear`, `nose–L_ear`, `nose–neck`, `neck–body_center`, `
 | `2a_DLC_train` | 통합 프로젝트 생성 또는 열기 → 라벨 폴더 흡수 (scorer 이름 자동 통일) → 데이터셋 생성 → 학습 → 평가 → 모델 QC | 라벨 추가 시 | ✅ |
 | `2b_DLC_inference` | 추론 → 중앙값 필터 → 라벨 영상 → 추적 QC | **새 영상마다** | ✅ |
 | `2c_DLC_refine` | 아웃라이어 추출 → napari 재라벨링 → 라벨 검사 → 병합 | 추적이 나쁠 때만 | ❌ 셀 단위 |
+| `4b_Shelter_relocation` | 옮긴 시각 · 새 shelter 위치를 찍어 구간별로 거리 · 체류 · entry 다시 계산 | shelter 를 옮긴 세션만 | ✅ |
+| `4c_Events_only` | `timeline_events.csv` → 자극 시각 표 (위치 · 거리 없음) | 추적이 없는 세션만 | ✅ |
 
 `2a`와 `2b`는 첫 `설정` 셀만 채우고 Run All 하면 됩니다.
 
@@ -278,6 +284,32 @@ Skeleton: `nose–R_ear`, `nose–L_ear`, `nose–neck`, `neck–body_center`, `
 | `BEHAV['shelter_dur']` | 3.0 s | shelter 체류로 인정할 최소 시간 |
 | `BEHAV['shelter_revisit_gap']` | 2.0 s | 이 안에 다시 들어오면 같은 방문 |
 | `BEHAV['genuine_departure_cm']` | 25.0 cm | genuine stay: 직전 체류 뒤 이만큼 멀어졌다 와야 함 |
+
+### 4b — shelter 를 옮긴 세션 (`4b_Shelter_relocation`, 선택)
+
+`4`번은 shelter ROI 를 세션당 하나로 보고 거리 · 체류 · entry 를 계산합니다. 세션 도중 shelter 를 **다른 자리로 옮긴** 실험은 옮긴 뒤 구간의 값이 틀어지므로, 이 노트북에서 옮긴 시각과 새 위치를 찍어 구간(epoch)마다 다시 계산합니다. `4`번이 만든 파일은 그대로 두고 **따로** 저장합니다.
+
+- 창이 떠서 슬라이더로 옮긴 시각을 맞추고, 그 프레임에서 새 shelter 귀퉁이를 클릭합니다 (원본 영상과 카메라 로그 필요). 설정 셀의 `EPOCHS` 에 직접 적어도 됩니다.
+- 판정 규칙 (경계 여유 · 재진입 합치기 · 머문 시간 · genuine 거리) 은 그 세션의 `4`번 설정을 그대로 읽어 씁니다.
+- 한 번 정하면 `shelter_epochs.json` 이 세션 폴더에 남아, 다시 돌릴 때는 창이 뜨지 않습니다.
+
+| 만드는 것 | 내용 |
+|---|---|
+| `shelter_epochs.json` (세션 폴더) | 구간 시각과 polygon, 쓴 설정 |
+| `behavior_analysis/<세션>_beh_shelter_epochs.csv` | 프레임마다 구간 번호 · shelter 거리 · 안/밖 · 속도 |
+| `behavior_analysis/<세션>_beh_events_shelter_epochs.csv` | 구간별 general / genuine shelter stay |
+| `behavior_analysis/<세션>_shelter_epochs_qc.png` | 거리 trace + 구간별 궤적 확인 그림 |
+
+Data plot pipeline 에서 `npl.plot('shelter_epochs', sessions)` 로 구간별 entry 반응을 비교합니다.
+
+### 4c — 추적이 없는 세션 (`4c_Events_only`, 선택)
+
+**Homecage opto** 처럼 arena · shelter 가 없고 DLC 추적도 없는 세션용입니다. 위치가 없으니 거리 · 속도 · shelter 체류는 만들 수 없고,
+`timeline_events.csv` 의 자극 시각만 `4`번과 같은 형식으로 저장해 `<세션>_beh_events.csv` 를 만듭니다.
+`4`번 결과가 이미 있는 세션은 건너뜁니다.
+
+그러면 Data plot pipeline 이 그 세션을 읽어 **신호와 자극 시각만 있으면 되는 그림** (`stim_signal`, `fip_correction`) 을 그립니다.
+위치가 필요한 그림은 그런 세션에서 자동으로 건너뜁니다. FIP 신호는 `3_FIP_preprocessing` 을 따로 돌려야 합니다.
 
 ---
 
