@@ -1,11 +1,16 @@
-# Behavior · FIP Analysis Pipeline (DeepLabCut 기반)
+# Preprocessing pipeline — Behavior · FIP · Miniscope
 
-마우스의 **회피(escape) 행동**을 DeepLabCut으로 추적하고, fiber photometry(FIP) 신호와 함께 분석하는 파이프라인입니다. 두 부분으로 나뉩니다.
+마우스 실험의 원본 데이터를 분석할 수 있는 값으로 바꾸는 전처리 노트북 모음입니다. 행동 영상은 DeepLabCut으로 추적하고, fiber photometry(FIP)와 miniscope 신호는 각각 따로 처리합니다. 결과는 모두 세션 폴더의 `Analysis/` 아래에 저장됩니다.
 
-| 폴더 | 하는 일 | 읽는 것 | 만드는 것 |
+그림과 통계는 [Data_plot_pipeline](https://github.com/Neurobiointelligence/Data_plot_pipeline) 저장소에 있고, 여기서 만든 결과만 읽습니다.
+
+| 폴더 | 하는 일 | 노트북 | 만드는 것 (세션 폴더 안) |
 |---|---|---|---|
-| [`1_Preprocessing`](1_Preprocessing) | **전처리 과정** — ROI, DLC 학습·추론, FIP 보정, 행동 지표 | 원본 영상 · FIP · 로그 | 세션 폴더의 `Analysis/fip_analysis`, `Analysis/behavior_analysis` |
-| [`2_Data_plot`](2_Data_plot) | **Data plot** — 세션별 그림, 여러 마리 통계 | 전처리 결과만 | 그림 · 엑셀 · trial 표 |
+| [`Behavior_preprocessing`](Behavior_preprocessing) | ROI, DLC 라벨링 · 학습 · 추론, 행동 지표 | `1` `2a` `2b` `2c` `4` | `Analysis/behavior_analysis` |
+| [`FIP_preprocessing`](FIP_preprocessing) | 415 nm 보정, dF/F, z-score, SNR | `3` | `Analysis/fip_analysis` |
+| [`Miniscope_preprocessing`](Miniscope_preprocessing) | 움직임 보정, 세포 추출, QC 판정 | `5` | `Analysis/miniscope_analysis` |
+
+노트북 번호는 **실행 순서**입니다. FIP(`3`)를 행동 전처리(`4`)보다 먼저 돌립니다.
 
 ---
 
@@ -13,60 +18,62 @@
 
 ```mermaid
 flowchart TD
-    subgraph PRE["1_Preprocessing — 전처리 과정"]
+    subgraph BEH["Behavior_preprocessing"]
         ROI["make_ROI_from_videos.py"] --> J[("roi_info.json")]
         L["1 DLC labeling"] --> T["2a DLC train"] --> I["2b DLC inference"]
         I -. 추적이 나쁠 때 .-> R["2c DLC refine"] -. 재학습 .-> T
         J --> I
         I --> D[("*_filtered.csv")]
-        F["3 FIP preprocessing"] --> FP[("fip_analysis/")]
         D --> B["4 Behavior preprocessing"]
         J --> B
-        FP -. 시간 격자 .-> B
         B --> BP[("behavior_analysis/")]
     end
-    subgraph PLOT["2_Data_plot"]
-        P1["1 Individual analysis"] --> IP[("individual_analysis/")] --> P2["2 Session analysis"]
+    subgraph FIP["FIP_preprocessing"]
+        F["3 FIP preprocessing"] --> FP[("fip_analysis/")]
     end
-    FP --> P1
-    BP --> P1
-    M["5 Miniscope preprocessing + QC"] --> MP[("miniscope_analysis/")] --> P3["3 Miniscope analysis"]
+    subgraph MINI["Miniscope_preprocessing"]
+        M["5 Miniscope preprocessing + QC"] --> MP[("miniscope_analysis/")]
+    end
+    PL["Data_plot_pipeline 저장소"]
+    FP -. 시간 격자 .-> B
+    FP --> PL
+    BP --> PL
+    MP --> PL
 ```
 
-**새 세션이 생겼을 때:** ROI → `2b` → `3` → `4` → Data plot `1` → `2`
-**Miniscope 세션:** `5` (전처리 + QC 판정) → Data plot `3`
+**새 세션이 생겼을 때:** ROI → `2b` → `3` (FIP가 있으면) → `4`
+**Miniscope 세션:** `5` (전처리 + QC 판정)
 **모델을 만들거나 고칠 때만:** `1` → `2a` (추적이 나쁘면 `2c` → `2a`)
 
-각 단계는 앞 단계가 세션 폴더에 저장한 파일을 읽습니다. `3`부터는 첫 노트북에서 세션을 고른 뒤 다음 노트북에서 `SESSION_PATHS = 'last'`로 두면 같은 세션이 이어집니다.
+각 단계는 앞 단계가 세션 폴더에 저장한 파일을 읽습니다. `3`부터는 첫 노트북에서 세션을 고른 뒤 다음 노트북에서 `SESSION_PATHS = 'last'`로 두면 같은 세션이 이어집니다. 같은 PC라면 Data_plot_pipeline에서도 됩니다.
 
 ---
 
 ## 저장소 구성
 
 ```
-├── pipeline_utils.py                      # 3·4번과 Data plot 이 같이 쓰는 함수 (세션 선택, 저장 위치, 편집용 PDF)
-├── fip_joint.py                           # 3번의 415 nm 보정 계산 (GUI 와 같은 Joint 방식)
-├── miniscope_qc.py                        # 5번의 QC 계산과 실험을 계속할지 판정
-├── environment.yml                        # 3·4·5번과 Data plot 용 conda 환경
-├── environment_caiman.yml                 # 5번의 세포 추출 (CaImAn) 용 conda 환경
-├── 1_Preprocessing/
+├── pipeline_utils.py                      # 3·4·5번이 같이 쓰는 함수 (세션 선택, 저장 위치, 편집용 PDF)
+├── environment.yml                        # 3·4·5번용 conda 환경 (Data_plot_pipeline 과 같음)
+├── Behavior_preprocessing/
 │   ├── make_ROI_from_videos.py            # ROI 설정 GUI → roi_info.json  (+ _설명.txt)
 │   ├── 1_DLC_labeling.ipynb               # 영상 추가 · 프레임 추출 · 라벨링 · 라벨 검사
 │   ├── 2a_DLC_train.ipynb                 # 데이터셋 · 학습 · 평가 · 모델 QC
 │   ├── 2b_DLC_inference.ipynb             # 새 영상 추론 · 필터 · 추적 QC
 │   ├── 2c_DLC_refine.ipynb                # 아웃라이어 재라벨링 · 병합
+│   └── 4_Behavior_preprocessing.ipynb     # 위치 정리 · 거리 · 속도 · shelter · 이벤트
+├── FIP_preprocessing/
 │   ├── 3_FIP_preprocessing.ipynb          # 415 nm 보정 · dF/F · z-score · SNR
-│   ├── 4_Behavior_preprocessing.ipynb     # 위치 정리 · 거리 · 속도 · shelter · 이벤트
-│   ├── 5_Miniscope_preprocessing.ipynb    # 움직임 보정 · CNMF-E 세포 추출 · 행동 시계 맞춤 · QC 판정
-│   └── miniscope_cnmfe/                   # 5번이 부르는 계산 스크립트 (miniscope-cnmfe 스킬과 같은 내용)
-└── 2_Data_plot/
-    ├── 1_Individual_analysis.ipynb        # 세션별 state 분류 · trial 추출 · 그림
-    ├── 2_Session_analysis.ipynb           # 여러 마리 평균 · 통계
-    ├── 3_Miniscope_analysis.ipynb         # miniscope 세션별 그림 · 이벤트 정렬
-    └── legacy/                            # 단일 동물 그림 (4번 전처리 결과를 읽음)
+│   └── fip_joint.py                       # 3번의 415 nm 보정 계산 (GUI 와 같은 Joint 방식)
+└── Miniscope_preprocessing/
+    ├── 5_Miniscope_preprocessing.ipynb    # 움직임 보정 · CNMF-E 세포 추출 · 행동 시계 맞춤 · QC 판정
+    ├── miniscope_qc.py                    # 5번의 QC 계산과 실험을 계속할지 판정
+    ├── miniscope_cnmfe/                   # 5번이 부르는 계산 스크립트 (miniscope-cnmfe 스킬과 같은 내용)
+    └── environment_caiman.yml             # 5번의 세포 추출 (CaImAn) 용 conda 환경
 ```
 
-> 노트북만 따로 옮기지 말고 **저장소 폴더째로** 쓰세요. `3`·`4`와 Data plot 노트북은 위쪽 폴더에서 `pipeline_utils.py`(`3`은 `fip_joint.py`도)를 찾습니다.
+> 노트북만 따로 옮기지 말고 **저장소 폴더째로** 쓰세요. 폴더 하나만 복사해도 안 됩니다. `3`·`4`·`5`는 저장소 맨 위의 `pipeline_utils.py`를 같이 씁니다.
+>
+> `pipeline_utils.py`와 `environment.yml`은 Data_plot_pipeline에도 똑같은 파일이 있습니다. **한쪽을 고치면 다른 쪽에도 복사하세요.** 결과 파일의 위치나 열 이름을 바꿀 때는 Data_plot_pipeline 노트북도 같이 고쳐야 합니다.
 
 ---
 
@@ -77,8 +84,8 @@ flowchart TD
 | 환경 | 쓰는 곳 | 설치 |
 |---|---|---|
 | DLC (Python 3.10, `deeplabcut` 3.x, CUDA `torch`) | ROI 스크립트, `1`, `2a`, `2b`, `2c` | 아래 |
-| `nbi_fip_analysis` (Python 3.11) | `3`, `4`, `5`, Data plot | `conda env create -f environment.yml` |
-| `caiman` | `5`가 계산할 때 따로 불러 씀 (커널로 고르지 않음) | `conda env create -f environment_caiman.yml` |
+| `nbi_fip_analysis` (Python 3.11) | `3`, `4`, `5` | `conda env create -f environment.yml` |
+| `caiman` | `5`가 계산할 때 따로 불러 씀 (커널로 고르지 않음) | `conda env create -f Miniscope_preprocessing/environment_caiman.yml` |
 
 ```bash
 conda create -n dlc python=3.10
@@ -87,13 +94,13 @@ pip install "deeplabcut[gui]" napari-deeplabcut opencv-python
 # torch 는 CUDA 버전에 맞춰 https://pytorch.org 에서 설치
 ```
 
-> **주의** — ROI 스크립트와 라벨링에는 화면이 필요합니다. 나머지 노트북은 설정 셀에 경로를 적으면 선택 창 없이 돌아갑니다 (Data plot `1`의 Cell 19 entry 선택 창은 `PICK_ENTRIES`를 적거나 `EXTRA_FIGS`에서 끄면 뜨지 않습니다).
+> **주의** — ROI 스크립트와 라벨링에는 화면이 필요합니다. 나머지 노트북은 설정 셀에 경로를 적으면 선택 창 없이 돌아갑니다.
 
 ---
 
 ## 데이터 폴더 구조
 
-`2b`부터 Data plot까지 모두 **세션 폴더 단위**로 동작합니다. `Analysis/` 아래는 노트북이 만듭니다.
+`2b`부터 모두 **세션 폴더 단위**로 동작합니다. `Analysis/` 아래는 노트북이 만듭니다.
 
 ```
 <animal>_<YYYY-MM-DD_HH-MM-SS>/
@@ -112,7 +119,8 @@ pip install "deeplabcut[gui]" napari-deeplabcut opencv-python
 └── Analysis/
     ├── fip_analysis/                # 3번 결과
     ├── behavior_analysis/           # 4번 결과
-    └── individual_analysis/         # Data plot 1번 결과
+    ├── miniscope_analysis/          # 5번 결과
+    └── individual_analysis/         # Data_plot_pipeline 1번 결과
 ```
 
 ### 파일명 규칙 두 가지
@@ -189,12 +197,12 @@ save,59489.623454,2026-08-10 16:31:29.623,2210.902
 
 ---
 
-## 전처리 과정 (`1_Preprocessing`)
+## Behavior 전처리 (`Behavior_preprocessing`)
 
 ### ROI 설정
 
 ```bash
-python 1_Preprocessing/make_ROI_from_videos.py
+python Behavior_preprocessing/make_ROI_from_videos.py
 ```
 
 영상과 저장 폴더를 고르면 영상 중간 프레임이 열립니다.
@@ -203,7 +211,7 @@ python 1_Preprocessing/make_ROI_from_videos.py
 2. **Shelter** 모서리 4점 클릭 — **반드시 시계방향**. 지그재그로 찍으면 폴리곤이 꼬여 shelter 내부 판정이 틀어집니다.
 3. **Landmark 1/2** 원주 4점 (선택, `ESC`로 건너뜀)
 
-좌클릭 = 점 추가, 우클릭 = 되돌리기, `ESC` = 취소/건너뛰기. 자세한 내용은 [make_ROI_from_videos_설명.txt](1_Preprocessing/make_ROI_from_videos_설명.txt)를 참고하세요.
+좌클릭 = 점 추가, 우클릭 = 되돌리기, `ESC` = 취소/건너뛰기. 자세한 내용은 [make_ROI_from_videos_설명.txt](Behavior_preprocessing/make_ROI_from_videos_설명.txt)를 참고하세요.
 
 ### 1 — 라벨링 (`1_DLC_labeling`)
 
@@ -252,21 +260,6 @@ Skeleton: `nose–R_ear`, `nose–L_ear`, `nose–neck`, `neck–body_center`, `
 
 학습 길이는 `EPOCHS`로 정합니다. DLC 3.x의 PyTorch 엔진은 `maxiters`를 사용하지 않습니다.
 
-### 3 — FIP 전처리 (`3_FIP_preprocessing`)
-
-415 / 470 / 565 nm 원본을 정렬하고 저역 통과 → 415 nm 보정 → dF/F → 세션 z-score를 계산해 20 Hz 격자로 저장합니다. 채널별 SNR도 계산합니다. FIP가 없는 세션은 건너뜁니다.
-
-**보정은 지금 GUI와 같은 Joint 방식입니다** (2026-11-17 적용). 표백 곡선과 415 nm를 함께 맞추고, 300초 창을 옮겨 가며, 큰 반응 구간은 빼고 다시 맞춥니다. 470 · 565 nm에 똑같이 적용합니다.
-
-- GUI가 2026-11-17 이전에 만든 `Raw_dFF_Data_ROI0.csv`는 옛 방식입니다. 이 노트북은 원본에서 다시 계산하므로 모든 세션이 같은 방식이 됩니다.
-- 세션끼리 비교하려면 **모든 세션을 같은 `CORRECTION`으로** 돌려야 합니다. 예전 방식은 `CORRECTION = 'detrend_fast'`로 재현할 수 있습니다.
-- **Cell 3b**에서 보정 전 원시 신호를 먼저 확인합니다(`*_fip_raw.png`). 뺄 세션은 그 셀의 `EXCLUDE_SESSIONS`에 적습니다.
-- 빛이 없는 채널(값이 카메라 바닥값 1.0)은 자동으로 뺍니다. Data plot `1`은 그 세션을 `..._DA_only` / `..._Ca_only` 코호트로 따로 묶습니다.
-- 몇 초 ~ 30초 반응에 맞는 보정입니다. 1분 넘게 이어지는 변화는 기준선에 흡수됩니다.
-- SNR은 신호가 없어도 약 1.6입니다. 1.75 아래면 잡음과 구분되지 않습니다.
-
-**`4`번보다 먼저 실행하세요.** 그래야 `4`번이 행동 값을 같은 시간 격자에 맞춘 표(`*_beh_on_fip_grid.csv`)를 만듭니다. 순서가 바뀌어도 Data plot `1`이 직접 맞추므로 결과는 나옵니다.
-
 ### 4 — 행동 전처리 (`4_Behavior_preprocessing`)
 
 `2b`의 추적 결과, `roi_info.json`, 카메라 로그, timeline 이벤트를 합쳐 위치 · shelter 거리 · 속도 · shelter 체류 · 이벤트 표를 저장합니다.
@@ -285,6 +278,29 @@ Skeleton: `nose–R_ear`, `nose–L_ear`, `nose–neck`, `neck–body_center`, `
 | `BEHAV['shelter_dur']` | 3.0 s | shelter 체류로 인정할 최소 시간 |
 | `BEHAV['shelter_revisit_gap']` | 2.0 s | 이 안에 다시 들어오면 같은 방문 |
 | `BEHAV['genuine_departure_cm']` | 25.0 cm | genuine stay: 직전 체류 뒤 이만큼 멀어졌다 와야 함 |
+
+---
+
+## FIP 전처리 (`FIP_preprocessing`)
+
+### 3 — FIP 전처리 (`3_FIP_preprocessing`)
+
+415 / 470 / 565 nm 원본을 정렬하고 저역 통과 → 415 nm 보정 → dF/F → 세션 z-score를 계산해 20 Hz 격자로 저장합니다. 채널별 SNR도 계산합니다. FIP가 없는 세션은 건너뜁니다.
+
+**보정은 지금 GUI와 같은 Joint 방식입니다** (2026-11-17 적용). 표백 곡선과 415 nm를 함께 맞추고, 300초 창을 옮겨 가며, 큰 반응 구간은 빼고 다시 맞춥니다. 470 · 565 nm에 똑같이 적용합니다.
+
+- GUI가 2026-11-17 이전에 만든 `Raw_dFF_Data_ROI0.csv`는 옛 방식입니다. 이 노트북은 원본에서 다시 계산하므로 모든 세션이 같은 방식이 됩니다.
+- 세션끼리 비교하려면 **모든 세션을 같은 `CORRECTION`으로** 돌려야 합니다. 예전 방식은 `CORRECTION = 'detrend_fast'`로 재현할 수 있습니다.
+- **Cell 3b**에서 보정 전 원시 신호를 먼저 확인합니다(`*_fip_raw.png`). 뺄 세션은 그 셀의 `EXCLUDE_SESSIONS`에 적습니다.
+- 빛이 없는 채널(값이 카메라 바닥값 1.0)은 자동으로 뺍니다. Data_plot_pipeline `1`은 그 세션을 `..._DA_only` / `..._Ca_only` 코호트로 따로 묶습니다.
+- 몇 초 ~ 30초 반응에 맞는 보정입니다. 1분 넘게 이어지는 변화는 기준선에 흡수됩니다.
+- SNR은 신호가 없어도 약 1.6입니다. 1.75 아래면 잡음과 구분되지 않습니다.
+
+**`4`번보다 먼저 실행하세요.** 그래야 `4`번이 행동 값을 같은 시간 격자에 맞춘 표(`*_beh_on_fip_grid.csv`)를 만듭니다. 순서가 바뀌어도 Data_plot_pipeline `1`이 직접 맞추므로 결과는 나옵니다.
+
+---
+
+## Miniscope 전처리 (`Miniscope_preprocessing`)
 
 ### 5 — Miniscope 전처리와 QC (`5_Miniscope_preprocessing`)
 
@@ -308,35 +324,6 @@ Skeleton: `nose–R_ear`, `nose–L_ear`, `nose–neck`, `neck–body_center`, `
 
 ---
 
-## Data plot (`2_Data_plot`)
-
-### 1 — 세션별 그림 (`1_Individual_analysis`)
-
-entry / exit / threat 등 state를 나누고 trial을 잘라 저장한 뒤, state별 stack · 세션 개요 · threat 줌인 · 정렬 히트맵 · entry 격자 · escape response panel · 3D 궤적을 그립니다. 필요 없는 그림은 `EXTRA_FIGS`에서 끕니다. `3`·`4`번 결과가 **둘 다** 있는 세션만 처리합니다.
-
-### 2 — 여러 마리 통계 (`2_Session_analysis`)
-
-`1`번 결과를 코호트별로 모아 동물을 반복 단위로 통계를 냅니다 (RM ANOVA, 사후검정, 채널 간 비교, 혼합효과 모형). 동물이 3마리보다 적은 state는 그림만 그립니다. 실행할 때마다 `OUT_ROOT`에 새 `run_<날짜>_<시각>` 폴더를 만듭니다.
-
-### 3 — Miniscope 그림 (`3_Miniscope_analysis`)
-
-`5`번 결과만 읽어 세포 지도 · 세션 활동 · 세포별 신호 · 이벤트 정렬(집단, 세포별, 지도) · Shelter Remove 전후 비교를 그립니다. QC 판정도 함께 보여줍니다. 세포마다의 반응과 p · q 값은 csv로, trial별 신호는 npz로 저장합니다.
-
-### `legacy/`
-
-이전 그림 노트북 3·4번(`3.Generate-Graph`, `4_additional_graph`)을 그림 이름으로 바꾼 것입니다. 원본 파일 대신 전처리 결과를 읽고, **한 번에 한 세션**(단일 동물)을 Run All로 끝까지 그립니다. `4_Behavior_preprocessing`을 먼저 돌리세요. FIP는 없어도 됩니다.
-
-`SESSION_PATH`에 세션 폴더를 적거나 `'last'`로 두면 창 없이 돕니다. 비우면 폴더 선택 창이 한 번 뜹니다.
-
-| 노트북 | 그림 | 저장 위치 |
-|---|---|---|
-| `Escape_response_panel` | escape response panel, 3D 궤적. 전체 · Shelter O · Shelter X (첫 Shelter Remove 시각으로 나눔, `SHELTER_SPLIT`) | `Analysis/escape_response_panel/` |
-| `Session_overview_heatmap` | 세션 개요, opto 자극별 · 자극 전후 줌인, shelter 진입 · 자극 정렬 히트맵. FIP는 3번 전처리의 z-score(또는 dF/F, `FIP_VALUE`)를 다시 계산하지 않고 그대로 그림. FIP가 없으면 거리 · 속도만 | `Analysis/session_overview_heatmap/` |
-
-shelter 체류 기준은 `4_Behavior_preprocessing`과 같습니다. 여러 마리를 모은 그림은 `2_Session_analysis`를 쓰세요.
-
----
-
 ## 트러블슈팅
 
 **`ModuleNotFoundError: No module named 'cv2'` / `'numpy'`**
@@ -344,7 +331,7 @@ shelter 체류 기준은 `4_Behavior_preprocessing`과 같습니다. 여러 마�
 
 ```bash
 where python                       # 어떤 python이 잡히는지 확인
-C:\path\to\envs\dlc\python.exe 1_Preprocessing\make_ROI_from_videos.py
+C:\path\to\envs\dlc\python.exe Behavior_preprocessing\make_ROI_from_videos.py
 ```
 
 VS Code에서는 `Ctrl+Shift+P` → `Python: Select Interpreter`로 환경을 지정합니다. 워크스페이스에 이미 선택된 인터프리터가 저장되어 있으면 `python.defaultInterpreterPath` 설정보다 **그쪽이 우선**하므로, 반드시 이 메뉴로 바꿔야 합니다.
@@ -361,9 +348,6 @@ Camera Log 자리에 `behavior-videos/`의 DLC 출력 CSV를 잘못 지정한 �
 **`pipeline_utils.py 를 찾지 못했습니다`**
 노트북만 다른 폴더로 복사한 경우입니다. 저장소 폴더 안에서 여세요.
 
-**`전처리 결과가 없음`으로 세션이 빠짐**
-Data plot `1`은 `3`·`4`번 결과가 둘 다 있어야 합니다.
-
 **Symlink creation impossible (exFat architecture?)**
 exFAT 드라이브에서는 심볼릭 링크 대신 영상이 복사됩니다. 동작에는 문제가 없지만 디스크를 그만큼 더 씁니다.
 
@@ -372,13 +356,4 @@ exFAT 드라이브에서는 심볼릭 링크 대신 영상이 복사됩니다. �
 ## 알려진 제약
 
 - Arena 지름은 `make_ROI_from_videos.py`에 100 cm로 하드코딩되어 있습니다.
-- `1_Individual_analysis`는 FIP가 있는 세션만 처리합니다.
-- `legacy/`의 두 노트북은 한 번에 한 세션만 그립니다.
 - 모든 노트북이 단일 동물(single-animal) DLC 프로젝트를 전제로 합니다.
-- `Session_overview_heatmap`: 자극이 세션 시작 5초 이내 또는 종료 15초 이내에 있으면, 자극 정렬 히트맵에서 녹화 밖 구간만 비워 둡니다.
-
----
-
-## 참조
-
-플롯 구성은 Bhatt et al., *Nature Neuroscience* (2024)의 escape response panel 스타일을 따릅니다.
